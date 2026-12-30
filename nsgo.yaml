@@ -1,0 +1,32 @@
+name: GameVault
+id: com.gamevault.client
+version: 0.1.0
+build_number: 1
+copyright: © 2026 GameVault
+
+icon:
+  svg: assets/icon.svg
+
+appearance: dark
+single_instance: strict
+
+build:
+  output: dist
+  # macOS 分架构出包（macos_universal 需要 macOS/Xcode 的 lipo 合并，Windows 主机上不可用）
+  targets: [windows_x64, macos_arm64, macos_x64, android_arm64]
+  installers: true
+
+android:
+  # localapi 走局域网 http://<PC内网IP>:8787（数据只存本机，Bearer token 鉴权）
+  uses_cleartext_traffic: true
+  loopback_cleartext: true
+  allow_backup: false
+  min_sdk: 28
+  # 应用内更新：下载 APK 后交给系统安装器（用户确认）
+  permissions: [REQUEST_INSTALL_PACKAGES]
+
+windows:
+  publisher: GameVault
+
+dev:
+  target: native

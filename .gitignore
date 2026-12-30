@@ -1,0 +1,7 @@
+# NSGo 构建与开发产物
+.nsgo/
+dist/
+
+# Go 本地临时文件
+*.test
+*.exe
