@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,6 +56,8 @@ jobs:
         with:
           name: gamevault-go-client-windows-x64
           path: dist/releases/**
+          if-no-files-found: error
+          retention-days: 14
 
   build-macos-android:
     name: Build macOS + Android arm64
@@ -73,3 +79,71 @@ jobs:
         with:
           name: gamevault-go-client-macos-android
           path: dist/releases/**
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build-windows, build-macos-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gamevault-go-client-windows-x64
+          path: artifacts/gamevault-go-client-windows-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: gamevault-go-client-macos-android
+          path: artifacts/gamevault-go-client-macos-android
+
+      # 各平台包中的同名辅助脚本：内容相同则去重，不同则报错，避免静默覆盖
+      - name: 汇总产物并生成 SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          while IFS= read -r -d '' f; do
+            base="$(basename "$f")"
+            dest="release-assets/$base"
+            if [ -e "$dest" ]; then
+              if cmp -s "$f" "$dest"; then
+                echo "跳过内容相同的重复文件: $base"
+                continue
+              fi
+              echo "::error::产物重名但内容不同: $f 与 $dest" >&2
+              exit 1
+            fi
+            cp "$f" "$dest"
+          done < <(find artifacts -type f -print0 | sort -z)
+
+          installer_count="$(find release-assets -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.apk' -o -name '*.msi' \) | wc -l)"
+          if [ "$installer_count" -eq 0 ]; then
+            echo "::error::下载产物中未找到安装包" >&2
+            exit 1
+          fi
+          (
+            cd release-assets
+            for f in *; do
+              case "$f" in
+                SHA256SUMS.txt|*.sha256) continue ;;
+              esac
+              [ -f "$f" ] && sha256sum "$f"
+            done > SHA256SUMS.txt
+          )
+          ls -lh release-assets
+
+      - name: 创建 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release-assets/* \
+            --repo "${{ github.repository }}" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
